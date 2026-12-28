@@ -8,8 +8,15 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -48,8 +55,7 @@ private fun Counts(data: Progress) {
         Text("Đã check-in", fontWeight = FontWeight.SemiBold)
         Text("${data.percentage}%", fontWeight = FontWeight.Bold, color = Brick)
     }
-    LinearProgressIndicator(progress = { data.percentage / 100f },
-        modifier = Modifier.fillMaxWidth().height(8.dp), trackColor = Peach)
+    Meter(data.percentage / 100f, Green)
     LineItem("Vé đã soát / hợp lệ", "${data.checkedInTickets} / ${data.validTickets}")
     LineItem("Chưa check-in", data.remainingTickets.toString())
 }
@@ -70,7 +76,7 @@ fun GateScreen(event: Event, shows: List<Show>, role: Role, vm: GateViewModel, b
     }
     fun launch() {
         runCatching {
-            scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            scanner.launch(ScanOptions().setCaptureActivity(SquareCaptureActivity::class.java).setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                 .setPrompt("Đưa mã QR của vé vào khung").setBeepEnabled(false).setOrientationLocked(false))
         }.onFailure { vm.cameraError() }
     }
@@ -78,28 +84,21 @@ fun GateScreen(event: Event, shows: List<Show>, role: Role, vm: GateViewModel, b
         if (it && gateOpen) launch() else if (!it) vm.cameraError()
     }
     var pick by remember { mutableStateOf(false) }
-    if (pick && (gateOpen || role == Role.STAFF)) AlertDialog(onDismissRequest = { pick = false }, title = { Text("Chọn suất diễn") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (role == Role.ORGANIZER) TextButton({ vm.select(null); pick = false }) { Text("Tất cả suất diễn") }
-                shows.forEach { show ->
-                    TextButton({ vm.select(show); pick = false }) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Text(show.showName)
-                            Hint(date(show.startTime) + if (show.closed) " · " + show.closedLabel else "")
-                        }
-                    }
-                }
+    if (pick && (gateOpen || role == Role.STAFF)) {
+        WorkspaceDialog("Chọn suất diễn", Mark.Calendar, { pick = false }, subtitle = event.title) {
+            if (role == Role.ORGANIZER) ShowOption(null, s.selected == null) { vm.select(null); pick = false }
+            shows.forEach { show ->
+                ShowOption(show, s.selected?.showId == show.showId) { vm.select(show); pick = false }
             }
-        }, confirmButton = { TextButton({ pick = false }) { Text("Đóng") } })
-    Panel {
-        Caption(if (role == Role.STAFF) "SỰ KIỆN ĐƯỢC PHÂN CÔNG" else if (gateOpen) "SOÁT VÉ" else "TIẾN ĐỘ CHECK-IN")
+        }
+    }
+    Hero {
+        if (role == Role.STAFF) Caption("SỰ KIỆN ĐƯỢC PHÂN CÔNG")
+        else if (!gateOpen) Caption("TIẾN ĐỘ CHECK-IN")
         Heading(event.title)
         val chosen = s.selected
         if (chosen != null) {
-            Text(chosen.showName, fontWeight = FontWeight.Bold)
-            Hint(date(chosen.startTime))
-            Hint(listOfNotNull(chosen.venueName, chosen.city).joinToString(" · "))
+            ShowHeader(chosen)
         } else if (role == Role.ORGANIZER) Hint("Tất cả suất diễn")
         if (shows.size > 1 && (gateOpen || role == Role.STAFF)) OutlinedButton({ pick = true }, Modifier.fillMaxWidth(), enabled = !s.sending && !s.blocked) {
             Text(if (chosen == null) "Chọn suất diễn" else if (gateOpen) "Chuyển suất soát vé" else "Chuyển suất xem tiến độ")
@@ -114,33 +113,83 @@ fun GateScreen(event: Event, shows: List<Show>, role: Role, vm: GateViewModel, b
     if (gateOpen && (s.canScan(role, gateEvent) || s.sending)) {
         Panel {
             if (s.qr) {
-                Text("Đã đọc mã QR", fontWeight = FontWeight.Bold)
+                SectionTitle(Mark.Scan, "Đã đọc mã QR")
                 TextButton({ vm.enter("") }, enabled = !s.sending) { Text("Bỏ mã") }
             } else {
-                Action("Quét mã QR", !s.sending) {
+                Button(onClick = {
                     vm.enter("")
                     if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
                         launch() else permission.launch(Manifest.permission.CAMERA)
+                }, enabled = !s.sending, modifier = Modifier.fillMaxWidth().heightIn(min = 78.dp),
+                    shape = RoundedCornerShape(15.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF111827), contentColor = Color.White)) {
+                    Symbol(Mark.Scan, Color.White, 34)
+                    Spacer(Modifier.width(14.dp))
+                    Text("Quét mã QR", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
-                OutlinedTextField(s.code, { vm.enter(it) }, Modifier.fillMaxWidth(), enabled = !s.sending,
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HorizontalDivider(Modifier.weight(1f))
+                    Hint("Hoặc nhập mã vé")
+                    HorizontalDivider(Modifier.weight(1f))
+                }
+                OrangeField(s.code, { vm.enter(it) }, Modifier.fillMaxWidth(), enabled = !s.sending,
                     singleLine = true, label = { Text("Mã vé") }, placeholder = { Text("Nhập mã in trên vé") })
             }
             Action(if (s.sending) "Đang xác nhận…" else "Xác nhận check-in", !s.sending && s.code.isNotBlank()) { vm.submit() }
         }
     }
     s.error?.let { Notice(it) }
-    s.result?.let { Notice("Check-in thành công\n${it.holderName} · ${it.ticketTypeName}\n${it.showName} · ${date(it.checkInTime)}", true) }
+    s.result?.let {
+        Surface(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+            color = Color(0xFFE2F4EB), shape = RoundedCornerShape(16.dp)) {
+            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Symbol(Mark.Check, Green, 30)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Check-in thành công", style = MaterialTheme.typography.titleLarge, color = Green, fontWeight = FontWeight.Bold)
+                    Text("${it.holderName} · ${it.ticketTypeName}", fontWeight = FontWeight.SemiBold)
+                    Text("${it.showName} · ${date(it.checkInTime)}", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
     Panel {
-        Text("Tiến độ check-in", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        SectionTitle(Mark.Chart, "Tiến độ check-in")
         if (role == Role.STAFF && s.selected != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!s.wholeEvent, { vm.scope(false) }, { Text("Suất đã chọn") })
-                FilterChip(s.wholeEvent, { vm.scope(true) }, { Text("Toàn sự kiện") })
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice("Suất đã chọn", !s.wholeEvent) { vm.scope(false) }
+                Choice("Toàn sự kiện", s.wholeEvent) { vm.scope(true) }
             }
         } else Hint("Toàn sự kiện")
         s.progress?.let { Counts(it) }
         s.progressError?.let { Notice(it) }
         if (s.progress == null && s.progressError == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Hint("Tự cập nhật mỗi 15 giây")
+        Meta(Mark.Reload, "Tự cập nhật mỗi 15 giây")
+    }
+}
+
+
+@Composable
+private fun ShowOption(show: Show?, selected: Boolean, choose: () -> Unit) {
+    Surface(selected = selected, onClick = choose, modifier = Modifier.fillMaxWidth(),
+        color = if (selected) Peach else Color.White, shape = RoundedCornerShape(14.dp),
+        border = if (selected) BorderStroke(2.dp, Brick) else BorderStroke(1.dp, Line)) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(show?.showName ?: "Tất cả suất diễn", Modifier.weight(1f), color = Ink, fontWeight = FontWeight.Bold)
+                    if (selected) {
+                        Symbol(Mark.Check, Brick, 18)
+                        Text("Đang chọn", color = Brick, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                if (show != null) {
+                    Meta(Mark.Calendar, date(show.startTime))
+                    Meta(Mark.Pin, listOfNotNull(show.venueName, show.city).joinToString(" · "))
+                    if (show.closed) StatusTag(show.status, show.closedLabel)
+                }
+            }
+            if (!selected) Symbol(Mark.Chevron, Muted)
+        }
     }
 }

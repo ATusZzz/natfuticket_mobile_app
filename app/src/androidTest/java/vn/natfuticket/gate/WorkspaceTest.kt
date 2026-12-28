@@ -14,6 +14,34 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 class WorkspaceTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun captureShowSelection() {
+        workspace(Role.STAFF)
+        waitFor("Chọn suất diễn")
+        compose.onNodeWithText("Chọn suất diễn").performClick()
+        waitFor("Đêm một")
+        compose.onNodeWithText("Đang chọn").assertDoesNotExist()
+        capturePicker("17_chon_suat_dien_soat_ve")
+        compose.onNodeWithText("Đêm một").performClick()
+        waitFor("Chuyển suất soát vé")
+        compose.onNodeWithText("Chuyển suất soát vé").performScrollTo().performClick()
+        compose.onNodeWithText("Đang chọn").assertIsSelected().assert(hasText("Đêm một"))
+        compose.onNodeWithText("Đêm hai").assertIsNotSelected()
+        capturePicker("18_suat_dang_chon")
+        compose.onNodeWithText("Đêm hai").performClick()
+        compose.onNodeWithText("Đang chọn").assertDoesNotExist()
+        compose.onNodeWithText("Đêm hai").assertExists()
+    }
+
+    private fun capturePicker(name: String) {
+        compose.waitForIdle()
+        Thread.sleep(1000)
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        val dir = requireNotNull(instrumentation.targetContext.getExternalFilesDir(null))
+        java.io.File(dir, "$name.png").outputStream().use {
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
     private val paths = CopyOnWriteArrayList<String>()
     private val shows = """[{"showId":17,"showName":"Đêm một","startTime":"2026-11-01T13:00:00Z","venueName":"Nhà hát","status":"SCHEDULED"},{"showId":18,"showName":"Đêm hai","startTime":"2026-11-02T13:00:00Z","venueName":"Nhà hát","status":"SCHEDULED"}]"""
     private val event = """{"id":1,"title":"Hòa nhạc","status":"PUBLISHED","showCount":2,"shows":$shows}"""
@@ -102,7 +130,7 @@ class WorkspaceTest {
         waitFor("Quản lý sự kiện")
         compose.onNodeWithText("Quản lý sự kiện").performScrollTo().performClick()
         waitFor("Soát vé và xem tiến độ")
-        compose.onNodeWithText("Nhân viên").performScrollTo().performClick()
+        compose.onNodeWithText("Nhân viên").assertIsDisplayed().performClick()
         waitFor("Tạo tài khoản nhân viên")
         compose.onNodeWithText("Tạo tài khoản nhân viên").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Họ tên").performTextInput("Nguyễn An")

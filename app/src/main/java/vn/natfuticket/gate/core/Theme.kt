@@ -51,7 +51,9 @@ val ticketTypography = Typography().run {
 val palette = lightColorScheme(primary = Brick, onPrimary = Color.White, secondary = Brick,
     secondaryContainer = Peach, onSecondaryContainer = Brick, background = Cream, onBackground = Ink,
     surface = Color.White, onSurface = Ink, surfaceVariant = Cream, onSurfaceVariant = Muted,
-    outline = Color(0xFF87817C), outlineVariant = Line)
+    surfaceContainer = Cream, surfaceContainerHigh = Color.White, surfaceContainerHighest = Soft,
+    surfaceContainerLow = Cream, surfaceContainerLowest = Color.White, surfaceTint = Color.Transparent,
+    outline = Color(0xFFD5CFC2), outlineVariant = Line)
 
 @Composable
 inline fun <reified T: ViewModel> scopedModel(key: Any, crossinline make: () -> T): T {
@@ -61,9 +63,9 @@ inline fun <reified T: ViewModel> scopedModel(key: Any, crossinline make: () -> 
 }
 
 @Composable fun Panel(content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = Color.White,
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = Color.White,
         border = BorderStroke(1.dp, Line)) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }
 
@@ -78,13 +80,18 @@ inline fun <reified T: ViewModel> scopedModel(key: Any, crossinline make: () -> 
 @Composable fun Notice(text: String, success: Boolean = false) {
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
         color = if (success) Color(0xFFE2F4EB) else Peach) {
-        Text(text, Modifier.padding(14.dp), color = if (success) Mint else Color(0xFF922C1E), fontWeight = FontWeight.Medium)
+        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Symbol(if (success) Mark.Check else Mark.Alert, if (success) Mint else Red)
+            Text(text, color = if (success) Mint else Red, fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 @Composable fun LineItem(label: String, text: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, Modifier.weight(1f), color = Muted)
-        Text(text, fontWeight = FontWeight.SemiBold)
+        Text(label, Modifier.weight(.42f), color = Muted, style = MaterialTheme.typography.bodyMedium)
+        Text(text, Modifier.weight(.58f), textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
     }
 }
 private val vi = Locale.forLanguageTag("vi-VN")
@@ -110,5 +117,10 @@ fun status(value: String?) = when (value) {
     "SOLD_OUT" -> "Hết vé"
     "NOT_OPEN", "NOT_STARTED" -> "Chưa mở bán"
     "ENDED" -> "Ngừng bán"
+    "WAITING" -> "Chờ xử lý"
+    "PROCESSING" -> "Đang xử lý"
+    "SUCCEEDED" -> "Đã hoàn thành"
+    "FAILED" -> "Thất bại"
+    "NEEDS_REVIEW" -> "Cần kiểm tra"
     else -> value.orEmpty()
 }

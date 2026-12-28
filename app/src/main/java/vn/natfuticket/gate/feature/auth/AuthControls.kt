@@ -40,6 +40,7 @@ internal fun AuthField(
     value: String, change: (String) -> Unit, enabled: Boolean,
     keyboard: KeyboardType, done: (() -> Unit)? = null, newPassword: Boolean = false
 ) {
+    val accent = Brick
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val password = keyboard == KeyboardType.Password
@@ -63,13 +64,14 @@ internal fun AuthField(
             }.drawBehind {
                 if (focused) {
                     val inset = 3.dp.toPx()
-                    drawRoundRect(Brick.copy(alpha = 0.15f), Offset(-inset, -inset),
+                    drawRoundRect(accent.copy(alpha = 0.15f), Offset(-inset, -inset),
                         size.copy(width = size.width + 2 * inset, height = size.height + 2 * inset),
                         CornerRadius(15.dp.toPx()))
                     drawRoundRect(Color.White, cornerRadius = CornerRadius(12.dp.toPx()))
                 }
-            }.border(1.dp, if (focused) Brick else Line, fieldShape),
-            interactionSource = source, textStyle = style, cursorBrush = SolidColor(Brick),
+            }.border(if (focused) 1.5.dp else 1.dp,
+                if (focused) accent else Line, fieldShape),
+            interactionSource = source, textStyle = style, cursorBrush = SolidColor(accent),
             visualTransformation = if (password && !reveal) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = keyboard, autoCorrectEnabled = false,
                 imeAction = if (done == null) ImeAction.Next else ImeAction.Done),

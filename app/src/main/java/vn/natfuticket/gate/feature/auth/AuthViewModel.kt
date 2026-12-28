@@ -6,6 +6,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import vn.natfuticket.gate.core.*
 
@@ -88,7 +91,7 @@ class AuthViewModel(private val recoveryFactory: (Api) -> RecoveryRepository = :
                 val limited = blockOnLimit && (e as? ApiFailure)?.status == 429
                 state.value = current.copy(error = e.userMessage(), blocked = current.blocked || limited)
             } finally {
-                api.close()
+                withContext(NonCancellable + Dispatchers.IO) { api.close() }
             }
         }
     }
@@ -107,14 +110,15 @@ class AuthViewModel(private val recoveryFactory: (Api) -> RecoveryRepository = :
                 api.expired = {
                     viewModelScope.launch {
                         if (state.value.session?.api === api) {
-                            api.close()
                             state.value = AuthState(error = "Phiên đã hết hạn. Vui lòng đăng nhập lại.")
+                            api.expired = {}
+                            withContext(NonCancellable + Dispatchers.IO) { api.close() }
                         }
                     }
                 }
                 state.value = AuthState(session)
             } catch (e: Exception) {
-                api.close()
+                withContext(NonCancellable + Dispatchers.IO) { api.close() }
                 if (e is CancellationException) throw e
                 state.value = AuthState(error = e.userMessage())
             }
@@ -125,8 +129,15 @@ class AuthViewModel(private val recoveryFactory: (Api) -> RecoveryRepository = :
         state.value = AuthState()
         api.expired = {}
         viewModelScope.launch {
-            try { runCatching { api.post("/api/auth/logout") } } finally { api.close() }
+            try { runCatching { api.post("/api/auth/logout") } } finally {
+                withContext(NonCancellable + Dispatchers.IO) { api.close() }
+            }
         }
     }
-    override fun onCleared() { state.value.session?.api?.close() }
+    override fun onCleared() {
+        state.value.session?.api?.let { api ->
+            api.expired = {}
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { api.close() }
+        }
+    }
 }

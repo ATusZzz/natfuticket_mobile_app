@@ -1,0 +1,4 @@
+<resources>
+    <item type="id" name="zxing_barcode_scanner"/>
+    <string name="scanner_heading">NATFU Ticket  ·  Soát vé</string>
+</resources>

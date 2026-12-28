@@ -48,15 +48,18 @@ internal fun CreateStaffDialog(
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Caption("NHÂN SỰ SOÁT VÉ")
-                    Heading("Tạo tài khoản nhân viên")
-                    Hint(event.title)
+                    SectionTitle(Mark.Person, "Tạo tài khoản nhân viên")
+                    Meta(Mark.Ticket, event.title)
                 }
+                HorizontalDivider()
                 AuthField("Họ tên", "Họ và tên nhân viên", R.drawable.ic_person, name,
                     { name = it; edited() }, !busy, KeyboardType.Text)
                 AuthField("Email", "Email nhân viên", R.drawable.ic_mail, email,
                     { email = it; edited() }, !busy, KeyboardType.Email)
                 AuthField("Số điện thoại", "0912345678", R.drawable.ic_phone, phone,
                     { phone = it; edited() }, !busy, KeyboardType.Phone)
+                HorizontalDivider()
+                Caption("BẢO MẬT")
                 AuthField("Mật khẩu", "Mật khẩu ban đầu", R.drawable.ic_lock, password,
                     { password = it; edited() }, !busy, KeyboardType.Password, newPassword = true)
                 Text("8–72 ký tự, có chữ hoa, chữ thường và số, không có khoảng trắng.",

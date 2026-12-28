@@ -1,0 +1,22 @@
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <com.journeyapps.barcodescanner.BarcodeView
+        android:id="@id/zxing_barcode_surface"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        app:zxing_framing_rect_width="260dp" app:zxing_framing_rect_height="260dp"/>
+    <com.journeyapps.barcodescanner.ViewfinderView
+        android:id="@id/zxing_viewfinder_view"
+        android:layout_width="match_parent" android:layout_height="match_parent"/>
+    <TextView android:id="@id/zxing_status_view"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginHorizontal="16dp" android:layout_marginBottom="42dp"
+        android:gravity="center" android:fontFamily="@font/be_vietnam_pro_semibold"
+        android:paddingHorizontal="18dp" android:paddingVertical="12dp" android:textSize="14sp"
+        android:textColor="#FFFFFF" android:background="@drawable/scanner_caption"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal" android:layout_marginTop="40dp"
+        android:fontFamily="@font/be_vietnam_pro_bold" android:text="@string/scanner_heading"
+        android:paddingHorizontal="16dp" android:paddingVertical="10dp" android:textSize="15sp"
+        android:textColor="#FFFFFF" android:background="@drawable/scanner_caption"/>
+</merge>

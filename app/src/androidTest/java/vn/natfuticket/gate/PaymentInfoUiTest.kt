@@ -147,8 +147,13 @@ class PaymentInfoUiTest {
         waitFor("Thông tin nhận tiền")
         compose.onNodeWithText("Thông tin nhận tiền").performScrollTo().performClick()
         waitFor("Chỉnh sửa")
+        saveShot("android_thong_tin_nhan_tien_doi_soat")
 
         compose.onNodeWithText("Chỉnh sửa").performScrollTo().performClick()
+        waitFor("Lưu thông tin")
+        compose.waitForIdle()
+        Thread.sleep(1200)
+        saveShot("android_cap_nhat_thong_tin_nhan_tien")
         compose.onNodeWithText("Lưu thông tin").performScrollTo().performClick()
 
         // Nhận 409 -> tự tải lại sang Đã thanh toán và khóa chỉnh sửa

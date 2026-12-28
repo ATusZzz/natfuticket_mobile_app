@@ -31,7 +31,7 @@ import vn.natfuticket.gate.core.*
 fun LoginScreen(state: AuthState, vm: AuthViewModel) {
     var email by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(24.dp)
     val recovering = state.step != AuthStep.LOGIN
     val back = { focus.clearFocus(); vm.returnToLogin() }
     BackHandler(enabled = recovering, onBack = back)
@@ -40,15 +40,18 @@ fun LoginScreen(state: AuthState, vm: AuthViewModel) {
             .padding(horizontal = 16.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Surface(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().shadow(12.dp, shape,
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().shadow(5.dp, shape,
                     ambientColor = Ink.copy(alpha = 0.24f), spotColor = Ink.copy(alpha = 0.28f)),
                 shape = shape, color = Color.White, border = BorderStroke(1.dp, Line)
             ) {
-                Column(Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
+                Column(Modifier.padding(horizontal = 22.dp, vertical = 26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("NATFU Ticket", color = Brick, style = MaterialTheme.typography.headlineSmall,
-                        letterSpacing = (-0.6).sp)
-                    Spacer(Modifier.height(4.dp))
+                    Brand(large = true)
+                    Spacer(Modifier.height(20.dp))
+                    if (!recovering) {
+                        Heading("Đăng nhập")
+                        Spacer(Modifier.height(6.dp))
+                    }
                     if (recovering) {
                         Text(if (state.pending == null) "Quên mật khẩu" else "Đặt lại mật khẩu",
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -133,8 +136,21 @@ private fun ResetForm(state: AuthState, vm: AuthViewModel, pending: PendingReset
     }
     AuthField("Mật khẩu mới", "Nhập mật khẩu mới", R.drawable.ic_lock, password,
         { password = it; vm.clearMessage() }, !state.busy, KeyboardType.Password, newPassword = true)
-    Text("8–72 ký tự, gồm chữ hoa, chữ thường và số.", color = Muted,
-        style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+    if (password.isNotEmpty()) {
+        val requirements = listOf(
+            "Từ 8 đến 72 ký tự" to (password.length in 8..72 && password.toByteArray().size <= 72),
+            "Có chữ hoa" to password.any { it in 'A'..'Z' },
+            "Có chữ thường" to password.any { it in 'a'..'z' },
+            "Có chữ số" to password.any { it in '0'..'9' }
+        )
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            requirements.forEach { (label, met) ->
+                Text((if (met) "✓ " else "• ") + label,
+                    color = if (met) androidx.compose.ui.graphics.Color(0xFF217A50) else Muted,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    } else Spacer(Modifier.height(10.dp))
     AuthField("Xác nhận mật khẩu mới", "Nhập lại mật khẩu mới", R.drawable.ic_lock, confirmation,
         { confirmation = it; vm.clearMessage() }, !state.busy, KeyboardType.Password,
         if (enabled) submit else null, newPassword = true)
