@@ -15,7 +15,8 @@ class GateContractTest {
     private val server = MockWebServer()
     private lateinit var api: Api
     private lateinit var staff: Session
-    private val show = Show(17, "Đêm một", null, null, null, "SCHEDULED", null)
+    private val start = java.time.Instant.now()
+    private val show = Show(17, "Đêm một", start.toString(), null, null, "SCHEDULED", null, start.plusSeconds(3600).toString())
     private val second = show.copy(showId = 18, showName = "Đêm hai")
     private val event = Event(8, "NATFU", "PUBLISHED", null, null, null, null, 2, 0, 0, null, listOf(show, second))
 
@@ -227,9 +228,23 @@ class GateContractTest {
         assertEquals("/api/organizer/events/8/check-in-progress", server.takeRequest().path)
     }
 
+    @Test fun midnightGateOpensIndependentlyOfOtherShows() {
+        val midnight = java.time.Instant.parse("2027-01-01T00:00:00+07:00")
+        val noon = java.time.Instant.parse("2026-12-31T12:00:00+07:00")
+        val slot = show.copy(startTime = midnight.toString(), endTime = midnight.plusSeconds(3600).toString())
+        val later = second.copy(startTime = midnight.plusSeconds(86400).toString(),
+            endTime = midnight.plusSeconds(90000).toString())
+        val schedule = event.copy(shows = listOf(slot, later), canCheckIn = false, nextCheckInChangeAt = noon.toString())
+        assertFalse(slot.canScanAt(noon.minusMillis(1)))
+        assertTrue(GateState(slot, false).canScan(Role.STAFF, schedule, noon))
+        assertFalse(GateState(later, false).canScan(Role.ORGANIZER, schedule, noon))
+        assertFalse(schedule.gateOpen(now = midnight.plusSeconds(3600)))
+        assertTrue(schedule.gateOpen(now = noon.plusSeconds(86400)))
+    }
+
     @Test fun lastActiveShowClosesAtExactEndWithoutWaitingForStatusChange() {
         val end = java.time.Instant.parse("2026-12-22T13:00:00Z")
-        val live = show.copy(endTime = end.toString())
+        val live = show.copy(startTime = end.minusSeconds(3600).toString(), endTime = end.toString())
         val cancelled = second.copy(status = "CANCELLED", endTime = end.plusSeconds(300).toString())
         assertTrue(event.gateOpen(listOf(live, cancelled), end.minusMillis(1)))
         assertFalse(event.gateOpen(listOf(live, cancelled), end))

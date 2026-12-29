@@ -1,5 +1,6 @@
 package vn.natfuticket.gate.feature.checkin
 
+import java.time.Instant
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
@@ -14,8 +15,9 @@ data class Admitted(val holderName: String, val ticketTypeName: String, val show
 data class GateState(val selected: Show?, val wholeEvent: Boolean, val code: String = "", val qr: Boolean = false,
     val progress: Progress? = null, val sending: Boolean = false, val result: Admitted? = null,
     val error: String? = null, val progressError: String? = null, val blocked: Boolean = false) {
-    fun canScan(role: Role, event: Event) = !blocked && !sending && event.gateOpen()
-        && selected?.closed != true && (role == Role.ORGANIZER || selected != null)
+    fun canScan(role: Role, event: Event, now: Instant = Instant.now()) =
+        !blocked && !sending && event.gateOpen(now = now)
+            && (selected?.canScanAt(now) ?: (role == Role.ORGANIZER))
     fun select(show: Show?, role: Role) = if (sending || blocked) this else GateState(show, role == Role.ORGANIZER || show == null)
 }
 
@@ -31,7 +33,7 @@ class GateRepository(private val session: Session, private val event: Event) {
     suspend fun submit(state: GateState): Admitted {
         require(state.canScan(session.role, event) && state.code.isNotBlank())
         if (session.role == Role.STAFF) {
-            require(event.shows.orEmpty().any { it.showId == state.selected?.showId && !it.closed })
+            require(event.shows.orEmpty().any { it.showId == state.selected?.showId && it.canScanAt(Instant.now()) })
         }
         val data = mapOf("eventId" to event.id, "showId" to state.selected?.showId,
             (if (state.qr) "qrToken" else "ticketCode") to state.code.trim())

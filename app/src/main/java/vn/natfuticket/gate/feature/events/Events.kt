@@ -10,12 +10,16 @@ data class Event(val id: Long, val title: String, val status: String, val startD
     val endDate: String?, val venueName: String?, val city: String?, val showCount: Int,
     val totalTickets: Long, val soldTickets: Long, val revenue: BigDecimal?, val shows: List<Show>?,
     val endedAt: String? = null, val canCancel: Boolean? = null, val canAccessPaymentInfo: Boolean? = null,
-    val hasPaymentInfo: Boolean? = null, val payoutStatus: String? = null, val canCheckIn: Boolean? = null) {
+    val hasPaymentInfo: Boolean? = null, val payoutStatus: String? = null, val canCheckIn: Boolean? = null,
+    val nextCheckInChangeAt: String? = null) {
     fun gateOpen(slots: List<Show> = shows.orEmpty(), now: Instant = Instant.now()): Boolean {
-        if (status != "PUBLISHED" || canCheckIn == false || allowPaymentInfo) return false
+        if (status != "PUBLISHED" || allowPaymentInfo) return false
+        // A dashboard flag is a snapshot. Re-evaluate the schedule when it expires.
+        if (canCheckIn == false && nextGateChange?.let { !now.isBefore(it) } != true) return false
         if (gateDeadline()?.let { !now.isBefore(it) } == true) return false
-        return slots.any { !it.isClosed(now) }
+        return slots.any { it.canScanAt(now) }
     }
+    val nextGateChange get() = nextCheckInChangeAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
     fun gateDeadline(): Instant? = (endedAt ?: endDate)?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
     val allowCancel get() = canCancel ?: (status !in listOf("CANCELLED", "COMPLETED"))
@@ -103,6 +107,12 @@ fun payoutStatusLabel(status: String?): String = when (status) {
 data class Show(val showId: Long, val showName: String, val startTime: String?,
     val venueName: String?, val city: String?, val status: String?, val ticketTypes: List<Kind>?,
     val endTime: String? = null) {
+    val opensAt: Instant? get() {
+        if (status != "SCHEDULED" && status != "ONGOING") return null
+        val end = deadline ?: return null
+        return runCatching { Instant.parse(startTime).takeIf { it.isBefore(end) }?.minusSeconds(12 * 3600L) }.getOrNull()
+    }
+    fun canScanAt(now: Instant) = opensAt?.let { !now.isBefore(it) } == true && !isClosed(now)
     val deadline get() = endTime?.let { runCatching { Instant.parse(it) }.getOrNull() }
     fun isClosed(now: Instant) = status == "CANCELLED" || status == "COMPLETED" ||
         deadline?.let { !now.isBefore(it) } == true

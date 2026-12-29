@@ -33,20 +33,25 @@ import vn.natfuticket.gate.feature.auth.Role
 import vn.natfuticket.gate.feature.events.*
 
 @Composable
-internal fun rememberGateOpen(event: Event, shows: List<Show>): Boolean {
+internal fun rememberGateOpen(event: Event, shows: List<Show>): Boolean =
+    event.gateOpen(shows, rememberGateClock(event, shows))
+
+@Composable
+private fun rememberGateClock(event: Event, shows: List<Show>): Instant {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val clock by produceState(Instant.now(), event, shows, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 val now = Instant.now()
                 value = now
-                val next = (shows.mapNotNull { it.deadline } + listOfNotNull(event.gateDeadline()))
+                val next = (shows.flatMap { listOfNotNull(it.opensAt, it.deadline) }
+                    + listOfNotNull(event.gateDeadline(), event.nextGateChange))
                     .filter { it.isAfter(now) }.minOrNull() ?: break
                 delay(Duration.between(now, next).toMillis().coerceAtLeast(1))
             }
         }
     }
-    return event.gateOpen(shows, clock)
+    return clock
 }
 
 @Composable
@@ -63,7 +68,10 @@ private fun Counts(data: Progress) {
 @Composable
 fun GateScreen(event: Event, shows: List<Show>, role: Role, vm: GateViewModel, busy: (Boolean) -> Unit) {
     val s by vm.ui.collectAsStateWithLifecycle()
-    val gateOpen = rememberGateOpen(event, shows)
+    val now = rememberGateClock(event, shows)
+    val gateOpen = event.gateOpen(shows, now)
+    val nextOpening = (s.selected?.let { listOf(it) } ?: shows)
+        .mapNotNull { it.opensAt }.filter { it.isAfter(now) }.minOrNull()
     val gateEvent = remember(event, shows) { event.copy(shows = shows) }
     LaunchedEffect(s.sending) { busy(s.sending) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -106,11 +114,13 @@ fun GateScreen(event: Event, shows: List<Show>, role: Role, vm: GateViewModel, b
         when {
             shows.isEmpty() -> Hint("Sự kiện chưa có suất diễn.")
             event.status != "PUBLISHED" -> Hint("Sự kiện không mở soát vé · " + status(event.status))
-            chosen?.closed == true -> Hint("Suất diễn " + chosen.closedLabel.lowercase())
-            !gateOpen -> Hint("Đã đóng soát vé")
+            chosen?.isClosed(now) == true -> Hint("Suất diễn " + chosen.closedLabel.lowercase())
+            nextOpening != null && (!gateOpen || chosen != null) ->
+                Hint("Mở soát vé từ " + date(nextOpening.toString()))
+            !gateOpen || (chosen != null && !chosen.canScanAt(now)) -> Hint("Đã đóng soát vé")
         }
     }
-    if (gateOpen && (s.canScan(role, gateEvent) || s.sending)) {
+    if (gateOpen && (s.canScan(role, gateEvent, now) || s.sending)) {
         Panel {
             if (s.qr) {
                 SectionTitle(Mark.Scan, "Đã đọc mã QR")
