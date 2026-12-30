@@ -26,8 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
+import androidx.compose.runtime.saveable.rememberSaveable
 import vn.natfuticket.gate.core.*
 import vn.natfuticket.gate.feature.auth.Role
 import vn.natfuticket.gate.feature.events.*
@@ -79,17 +78,38 @@ fun GateScreen(event: Event, shows: List<Show>, role: Role, vm: GateViewModel, b
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.observeProgress() }
     }
     val context = LocalContext.current
-    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
-        if (gateOpen) result.contents?.let { vm.enter(it, true) }
-    }
-    fun launch() {
-        runCatching {
-            scanner.launch(ScanOptions().setCaptureActivity(SquareCaptureActivity::class.java).setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                .setPrompt("Đưa mã QR của vé vào khung").setBeepEnabled(false).setOrientationLocked(false))
-        }.onFailure { vm.cameraError() }
+    var continuous by remember(event.id, s.selected?.showId) { mutableStateOf(false) }
+    var scanning by remember(event.id, s.selected?.showId) { mutableStateOf(false) }
+    var sound by rememberSaveable { mutableStateOf(true) }
+    var vibrate by rememberSaveable { mutableStateOf(true) }
+    val soundOn by rememberUpdatedState(sound)
+    val vibrateOn by rememberUpdatedState(vibrate)
+    LaunchedEffect(vm, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val feedback = GateFeedback(context)
+            try {
+                vm.feedback.collect { feedback.play(it, soundOn, vibrateOn) }
+            } finally {
+                feedback.release()
+            }
+        }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it && gateOpen) launch() else if (!it) vm.cameraError()
+        if (it && vm.ui.value.canScan(role, gateEvent)) scanning = true else if (!it) vm.cameraError()
+    }
+    val available = gateOpen && (s.canScan(role, gateEvent, now) || s.sending)
+    LaunchedEffect(available) { if (!available) scanning = false }
+    if (scanning && available) {
+        ScannerDialog(event.title, s, continuous, sound, vibrate,
+            onSound = { sound = !sound }, onVibrate = { vibrate = !vibrate },
+            close = { scanning = false },
+            cameraError = { scanning = false; vm.cameraError() },
+            onCode = { token ->
+                if (scanning && vm.ui.value.canScan(role, gateEvent)) {
+                    vm.acceptQr(token, continuous)
+                    if (!continuous) scanning = false
+                }
+            })
     }
     var pick by remember { mutableStateOf(false) }
     if (pick && (gateOpen || role == Role.STAFF)) {
@@ -120,22 +140,30 @@ fun GateScreen(event: Event, shows: List<Show>, role: Role, vm: GateViewModel, b
             !gateOpen || (chosen != null && !chosen.canScanAt(now)) -> Hint("Đã đóng soát vé")
         }
     }
-    if (gateOpen && (s.canScan(role, gateEvent, now) || s.sending)) {
+    if (available) {
         Panel {
             if (s.qr) {
                 SectionTitle(Mark.Scan, "Đã đọc mã QR")
                 TextButton({ vm.enter("") }, enabled = !s.sending) { Text("Bỏ mã") }
             } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Quét liên tục", fontWeight = FontWeight.Bold)
+                        Hint(if (continuous) "Tự xác nhận từng vé khi quét" else "Xác nhận từng vé sau khi quét")
+                    }
+                    Switch(checked = continuous, onCheckedChange = { continuous = it }, enabled = !s.sending,
+                        colors = SwitchDefaults.colors(checkedTrackColor = Brick))
+                }
                 Button(onClick = {
                     vm.enter("")
                     if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
-                        launch() else permission.launch(Manifest.permission.CAMERA)
+                        scanning = true else permission.launch(Manifest.permission.CAMERA)
                 }, enabled = !s.sending, modifier = Modifier.fillMaxWidth().heightIn(min = 78.dp),
                     shape = RoundedCornerShape(15.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF111827), contentColor = Color.White)) {
                     Symbol(Mark.Scan, Color.White, 34)
                     Spacer(Modifier.width(14.dp))
-                    Text("Quét mã QR", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(if (continuous) "Quét QR liên tục" else "Quét mã QR", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     HorizontalDivider(Modifier.weight(1f))
@@ -148,7 +176,16 @@ fun GateScreen(event: Event, shows: List<Show>, role: Role, vm: GateViewModel, b
             Action(if (s.sending) "Đang xác nhận…" else "Xác nhận check-in", !s.sending && s.code.isNotBlank()) { vm.submit() }
         }
     }
-    s.error?.let { Notice(it) }
+    s.error?.let {
+        if (s.outcome == GateOutcome.USED || s.outcome == GateOutcome.UNCERTAIN) {
+            Surface(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                color = if (s.outcome == GateOutcome.USED) Color(0xFFFFEAD0) else Color(0xFFE2E8F0),
+                shape = RoundedCornerShape(16.dp)) {
+                Text(it, Modifier.padding(16.dp), color = if (s.outcome == GateOutcome.USED)
+                    Color(0xFF873807) else Color(0xFF334155), fontWeight = FontWeight.SemiBold)
+            }
+        } else Notice(it)
+    }
     s.result?.let {
         Surface(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
             color = Color(0xFFE2F4EB), shape = RoundedCornerShape(16.dp)) {

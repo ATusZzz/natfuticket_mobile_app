@@ -14,7 +14,7 @@ data class Admitted(val holderName: String, val ticketTypeName: String, val show
 
 data class GateState(val selected: Show?, val wholeEvent: Boolean, val code: String = "", val qr: Boolean = false,
     val progress: Progress? = null, val sending: Boolean = false, val result: Admitted? = null,
-    val error: String? = null, val progressError: String? = null, val blocked: Boolean = false) {
+    val outcome: GateOutcome? = null, val error: String? = null, val progressError: String? = null, val blocked: Boolean = false) {
     fun canScan(role: Role, event: Event, now: Instant = Instant.now()) =
         !blocked && !sending && event.gateOpen(now = now)
             && (selected?.canScanAt(now) ?: (role == Role.ORGANIZER))
@@ -38,7 +38,9 @@ class GateRepository(private val session: Session, private val event: Event) {
         val data = mapOf("eventId" to event.id, "showId" to state.selected?.showId,
             (if (state.qr) "qrToken" else "ticketCode") to state.code.trim())
         val body = api.post("/api/check-in", data)
-        return api.gson.fromJson(body, Admitted::class.java)
+        return api.gson.fromJson(body, Admitted::class.java)?.also {
+            check(!it.checkInTime.isNullOrBlank() && !it.showName.isNullOrBlank() && !it.ticketTypeName.isNullOrBlank())
+        } ?: throw ApiFailure(0, "Thiếu kết quả soát vé.")
     }
 }
 
@@ -48,6 +50,8 @@ class GateViewModel(session: Session, private val event: Event, private val show
     private val role = session.role
     private val state = MutableStateFlow(GateState(shows.singleOrNull(), role == Role.ORGANIZER || shows.size != 1))
     val ui = state.asStateFlow()
+    private val signals = MutableSharedFlow<GateOutcome>(extraBufferCapacity = 1)
+    val feedback = signals.asSharedFlow()
     private val refresh = MutableStateFlow(0)
     suspend fun observeProgress() {
         refresh.collectLatest {
@@ -76,24 +80,33 @@ class GateViewModel(session: Session, private val event: Event, private val show
         refresh.update { it + 1 }
     }
     fun enter(text: String, qr: Boolean = false) {
-        state.update { if (it.sending) it else it.copy(code = text, qr = qr, result = null, error = null) }
+        state.update { if (it.sending) it else it.copy(code = text, qr = qr, result = null, error = null, outcome = null) }
     }
     fun cameraError() { state.update { it.copy(error = "Không mở được camera. Bạn có thể nhập mã in trên vé.") } }
+    fun acceptQr(token: String, continuous: Boolean) {
+        if (token.isBlank() || !state.value.canScan(role, gateEvent)) return
+        enter(token, true)
+        if (continuous) submit()
+    }
+
     fun submit() {
         val initial = state.value
         if (!initial.canScan(role, gateEvent) || initial.code.isBlank() || shows.isEmpty()) return
-        state.value = initial.copy(sending = true, error = null, result = null)
+        state.value = initial.copy(sending = true, error = null, result = null, outcome = null)
         viewModelScope.launch {
             try {
                 val result = repo.submit(initial)
-                state.update { it.copy(sending = false, result = result, code = "", qr = false) }
+                signals.tryEmit(GateOutcome.ACCEPTED)
+                state.update { it.copy(sending = false, outcome = GateOutcome.ACCEPTED, result = result, code = "", qr = false) }
                 refresh.update { it + 1 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                state.update { it.copy(sending = false, code = if (it.qr) "" else it.code, qr = false,
-                    error = if (e is ApiFailure && e.status == 0)
-                        "Mất kết nối khi xác nhận. Hãy kiểm tra tiến độ trước khi thử lại."
-                    else e.userMessage(), blocked = it.blocked || (e is ApiFailure && e.status == 403)) }
+                val outcome = GateOutcome.failure(e)
+                signals.tryEmit(outcome)
+                state.update { it.copy(sending = false, outcome = outcome, code = if (it.qr) "" else it.code, qr = false,
+                    error = if (outcome == GateOutcome.UNCERTAIN)
+                        "Chưa rõ kết quả. Kiểm tra kết nối và trạng thái vé trước khi tiếp tục."
+                    else e.userMessage(), blocked = it.blocked || (e is ApiFailure && e.status in listOf(401, 403))) }
                 refresh.update { it + 1 }
             }
         }

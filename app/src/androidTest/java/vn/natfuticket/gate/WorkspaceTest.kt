@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import okhttp3.*
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.*
+import vn.natfuticket.gate.feature.checkin.*
 import vn.natfuticket.gate.core.*
 import vn.natfuticket.gate.feature.auth.*
 import vn.natfuticket.gate.feature.events.*
@@ -14,6 +15,61 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 class WorkspaceTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun qrSubmission() {
+        val api = Api(transport = client)
+        val session = Session(Profile(2, "Minh", "STAFF"), Role.STAFF, api)
+        val e = api.gson.fromJson(event, Event::class.java)
+        val vm = GateViewModel(session, e, e.shows.orEmpty())
+        compose.runOnIdle {
+            vm.select(e.shows!!.first())
+            vm.acceptQr("A", false)
+            Assert.assertTrue(vm.ui.value.qr)
+            Assert.assertFalse(paths.contains("/api/check-in"))
+            vm.submit()
+            vm.acceptQr("B", true)
+        }
+        compose.waitUntil(5000) { vm.ui.value.outcome == GateOutcome.ACCEPTED }
+        Assert.assertEquals(1, paths.count { it == "/api/check-in" })
+        compose.runOnIdle { vm.acceptQr("A", true) }
+        compose.waitUntil(5000) { vm.ui.value.outcome == GateOutcome.USED }
+        compose.runOnIdle { vm.acceptQr("B", true) }
+        compose.waitUntil(5000) { vm.ui.value.outcome == GateOutcome.UNCERTAIN }
+        Assert.assertEquals(3, paths.count { it == "/api/check-in" })
+    }
+
+    @Test fun scanModes() {
+        workspace(Role.STAFF)
+        waitFor("Chọn suất diễn")
+        compose.onNodeWithText("Chọn suất diễn").performClick()
+        waitFor("Đêm một")
+        compose.onNodeWithText("Đêm một").performClick()
+        waitFor("Quét mã QR")
+        compose.onNodeWithText("Quét mã QR").performScrollTo()
+        capturePicker("gate_entry")
+        compose.onNodeWithText("Quét mã QR").performClick()
+        waitFor("QUÉT QR  ·  XÁC NHẬN TỪNG VÉ")
+        compose.onNodeWithText("Đóng").performClick()
+        compose.onNode(isToggleable()).assertIsOff().performClick()
+        compose.onNodeWithText("Quét QR liên tục").performClick()
+        waitFor("Âm bật")
+        compose.onNodeWithText("Âm bật").performClick()
+        compose.onNodeWithText("Âm tắt").assertExists()
+        compose.onNodeWithText("Âm tắt").performClick()
+        compose.onNodeWithText("Rung bật").performClick()
+        compose.onNodeWithText("Rung tắt").assertExists()
+        compose.onNodeWithText("Rung tắt").performClick()
+        capturePicker("gate_camera")
+        compose.onNodeWithText("Nhập mã vé").performClick()
+        waitFor("Mã vé")
+        Assert.assertFalse(paths.contains("/api/check-in"))
+        compose.onNodeWithText("Mã vé").performTextInput("DEMO-01")
+        compose.onNodeWithText("Xác nhận check-in").performScrollTo().performClick()
+        waitFor("Check-in thành công")
+        compose.onNodeWithText("Tiến độ check-in").performScrollTo()
+        compose.onNodeWithText("Vé đã soát / hợp lệ").performScrollTo()
+        capturePicker("gate_result")
+    }
+
     @Test fun captureShowSelection() {
         workspace(Role.STAFF)
         waitFor("Chọn suất diễn")
@@ -43,21 +99,33 @@ class WorkspaceTest {
         }
     }
     private val paths = CopyOnWriteArrayList<String>()
-    private val shows = """[{"showId":17,"showName":"Đêm một","startTime":"2026-11-01T13:00:00Z","venueName":"Nhà hát","status":"SCHEDULED"},{"showId":18,"showName":"Đêm hai","startTime":"2026-11-02T13:00:00Z","venueName":"Nhà hát","status":"SCHEDULED"}]"""
+    private val shows = """[{"showId":17,"showName":"Đêm một","startTime":"${java.time.Instant.now().plusSeconds(3600)}","endTime":"${java.time.Instant.now().plusSeconds(6600)}","venueName":"Nhà hát","status":"SCHEDULED"},{"showId":18,"showName":"Đêm hai","startTime":"${java.time.Instant.now().plusSeconds(7200)}","endTime":"${java.time.Instant.now().plusSeconds(10200)}","venueName":"Nhà hát","status":"SCHEDULED"}]"""
     private val event = """{"id":1,"title":"Hòa nhạc","status":"PUBLISHED","showCount":2,"shows":$shows}"""
     private val client = OkHttpClient.Builder().addInterceptor { chain ->
         val path = chain.request().url.encodedPath
         paths.add(path)
+        var status = 200
         val body = when (path) {
+            "/api/auth/csrf" -> "{}"
+            "/api/check-in" -> when (paths.count { it == path }) {
+                1 -> """{"holderName":"Minh An","ticketTypeName":"VIP","showName":"Đêm một","checkInTime":"${java.time.Instant.now()}"}"""
+                2 -> {
+                    status = 409
+                    """{"message":"Vé này đã được check-in trước đó."}"""
+                }
+                else -> throw java.io.IOException("Simulated connection loss")
+            }
             "/api/staff/event" -> event
             "/api/organizer/events" -> "[$event]"
             "/api/organizer/events/1/staff" -> "[]"
             "/api/organizer/events/1/ticket-sales-status" -> """{"eventId":1,"shows":$shows}"""
             "/api/staff/event/check-in-progress", "/api/organizer/events/1/check-in-progress" ->
-                """{"validTickets":10,"checkedInTickets":3,"remainingTickets":7,"percentage":30}"""
+                if (paths.contains("/api/check-in")) """{"validTickets":10,"checkedInTickets":4,"remainingTickets":6,"percentage":40}"""
+                else """{"validTickets":10,"checkedInTickets":3,"remainingTickets":7,"percentage":30}"""
             else -> error("Unexpected path $path")
         }
-        Response.Builder().request(chain.request()).code(200).protocol(Protocol.HTTP_1_1)
+        Response.Builder().request(chain.request()).code(status).protocol(Protocol.HTTP_1_1)
+            .apply { if (path == "/api/auth/csrf") header("Set-Cookie", "XSRF-TOKEN=test; Path=/") }
             .message("OK").body(body.toResponseBody()).build()
     }.build()
     private fun workspace(role: Role) {
